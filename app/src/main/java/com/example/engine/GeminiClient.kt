@@ -13,6 +13,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+data class SearchSource(
+    val title: String,
+    val uri: String
+)
+
+data class GroundedAiAnswer(
+    val text: String,
+    val searchQueries: List<String> = emptyList(),
+    val sources: List<SearchSource> = emptyList(),
+    val isGroundedWithSearch: Boolean = false
+)
+
 data class GeminiTaskIntent(
     val action: String, // "FLASHLIGHT", "VOLUME", "BATTERY", "APP_LAUNCH", "TIMER", "ALARM", "NOTE", "CALL", "SMS", "WHATSAPP", "SCREENSHOT", "SETTINGS", "WEB_SEARCH", "NAVIGATION", "CALCULATION", "MEDIA", "YOUTUBE", "WEATHER", "DAILY_BRIEF", "CALENDAR", "TRANSLATE", "RINGER_MODE", "COIN_FLIP", "DICE_ROLL", "JOKE", "FACT", "UNIT_CONVERT", "CHAT"
     val state: Boolean? = null,
@@ -282,11 +294,18 @@ class GeminiClient(private val context: Context? = null) {
     }
 
     suspend fun askAssistant(prompt: String, conversationContext: String = ""): String = withContext(Dispatchers.IO) {
+        askAssistantGrounded(prompt, conversationContext).text
+    }
+
+    suspend fun askAssistantGrounded(prompt: String, conversationContext: String = ""): GroundedAiAnswer = withContext(Dispatchers.IO) {
         val apiKey = getActiveApiKey()
 
         if (apiKey.isBlank()) {
             // Friendly local offline AI fallback response
-            return@withContext getOfflineAiResponse(prompt)
+            return@withContext GroundedAiAnswer(
+                text = getOfflineAiResponse(prompt),
+                isGroundedWithSearch = false
+            )
         }
 
         try {
@@ -294,7 +313,8 @@ class GeminiClient(private val context: Context? = null) {
 
             val systemInstruction = """
                 You are Echo, an intelligent, sleek, fast, and warm digital voice assistant for Android.
-                You understand voice queries, chit-chat, knowledge questions, explanations, and advice.
+                You understand voice queries, chit-chat, knowledge questions, explanations, advice, current events, live information, and real-time facts.
+                You have access to Google Search data to answer any questions about things you don't know, current world events, real-time facts, sports scores, stocks, local news, and recent information accurately.
                 Respond with concise, friendly, and natural conversational answers crafted specifically for speech playback (1 to 3 short sentences maximum unless the user explicitly asks for a long detailed explanation).
                 CRITICAL: Never output markdown syntax, asterisks, bullet points, hashtags, emojis, or code blocks because this text is read aloud by Text-To-Speech. Speak naturally as a human assistant.
             """.trimIndent()
@@ -319,6 +339,124 @@ class GeminiClient(private val context: Context? = null) {
             }
             contentsArray.put(userContent)
 
+            // Enable Google Search grounding tool so Gemini can retrieve real-time web knowledge
+            val toolsArray = JSONArray().apply {
+                put(JSONObject().apply {
+                    put("googleSearch", JSONObject())
+                })
+            }
+
+            val jsonBody = JSONObject().apply {
+                put("contents", contentsArray)
+                put("tools", toolsArray)
+                put("systemInstruction", JSONObject().apply {
+                    put("parts", JSONArray().apply {
+                        put(JSONObject().apply { put("text", systemInstruction) })
+                    })
+                })
+                put("generationConfig", JSONObject().apply {
+                    put("temperature", 0.7)
+                    put("maxOutputTokens", 350)
+                })
+            }
+
+            val request = Request.Builder()
+                .url(url)
+                .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+
+            val response = client.newCall(request).execute()
+            if (!response.isSuccessful) {
+                // If Google Search tool in payload produces an error or unpermitted status, fallback gracefully
+                return@withContext fallbackWithoutSearch(prompt, conversationContext, apiKey)
+            }
+
+            val responseBody = response.body?.string() ?: return@withContext GroundedAiAnswer(getOfflineAiResponse(prompt))
+            val root = JSONObject(responseBody)
+            val candidates = root.optJSONArray("candidates")
+            val firstCandidate = candidates?.optJSONObject(0)
+            val contentObj = firstCandidate?.optJSONObject("content")
+            val partsArr = contentObj?.optJSONArray("parts")
+            val text = partsArr?.optJSONObject(0)?.optString("text")
+
+            // Extract Google Search grounding metadata if available
+            val searchQueries = mutableListOf<String>()
+            val searchSources = mutableListOf<SearchSource>()
+            var isGrounded = false
+
+            val groundingMetadata = firstCandidate?.optJSONObject("groundingMetadata")
+            if (groundingMetadata != null) {
+                isGrounded = true
+                val queriesArr = groundingMetadata.optJSONArray("webSearchQueries")
+                if (queriesArr != null) {
+                    for (i in 0 until queriesArr.length()) {
+                        val q = queriesArr.optString(i)
+                        if (!q.isNullOrBlank()) searchQueries.add(q)
+                    }
+                }
+
+                val chunksArr = groundingMetadata.optJSONArray("groundingChunks")
+                if (chunksArr != null) {
+                    for (i in 0 until chunksArr.length()) {
+                        val chunk = chunksArr.optJSONObject(i)
+                        val web = chunk?.optJSONObject("web")
+                        if (web != null) {
+                            val title = web.optString("title", "").ifBlank { "Source" }
+                            val uri = web.optString("uri", "")
+                            if (uri.isNotBlank()) {
+                                searchSources.add(SearchSource(title = title, uri = uri))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!text.isNullOrBlank()) {
+                val cleanedText = cleanForSpeech(text.trim())
+                GroundedAiAnswer(
+                    text = cleanedText,
+                    searchQueries = searchQueries,
+                    sources = searchSources.distinctBy { it.uri },
+                    isGroundedWithSearch = isGrounded || searchQueries.isNotEmpty() || searchSources.isNotEmpty()
+                )
+            } else {
+                GroundedAiAnswer(getOfflineAiResponse(prompt))
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            fallbackWithoutSearch(prompt, conversationContext, apiKey)
+        }
+    }
+
+    private suspend fun fallbackWithoutSearch(
+        prompt: String,
+        conversationContext: String,
+        apiKey: String
+    ): GroundedAiAnswer = withContext(Dispatchers.IO) {
+        try {
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=$apiKey"
+            val systemInstruction = """
+                You are Echo, an intelligent, sleek, fast, and warm digital voice assistant for Android.
+                Respond with concise, friendly, and natural conversational answers crafted specifically for speech playback (1 to 3 short sentences maximum).
+                CRITICAL: Never output markdown syntax, asterisks, bullet points, hashtags, emojis, or code blocks because this text is read aloud by Text-To-Speech.
+            """.trimIndent()
+
+            val contentsArray = JSONArray()
+            if (conversationContext.isNotBlank()) {
+                contentsArray.put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().apply {
+                        put(JSONObject().apply { put("text", "Context: $conversationContext") })
+                    })
+                })
+            }
+            contentsArray.put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().apply {
+                    put(JSONObject().apply { put("text", prompt) })
+                })
+            })
+
             val jsonBody = JSONObject().apply {
                 put("contents", contentsArray)
                 put("systemInstruction", JSONObject().apply {
@@ -338,26 +476,25 @@ class GeminiClient(private val context: Context? = null) {
                 .build()
 
             val response = client.newCall(request).execute()
-            if (!response.isSuccessful) {
-                return@withContext getOfflineAiResponse(prompt)
+            if (response.isSuccessful) {
+                val responseBody = response.body?.string()
+                if (responseBody != null) {
+                    val root = JSONObject(responseBody)
+                    val candidates = root.optJSONArray("candidates")
+                    val text = candidates?.optJSONObject(0)
+                        ?.optJSONObject("content")
+                        ?.optJSONArray("parts")
+                        ?.optJSONObject(0)
+                        ?.optString("text")
+                    if (!text.isNullOrBlank()) {
+                        return@withContext GroundedAiAnswer(cleanForSpeech(text.trim()), isGroundedWithSearch = false)
+                    }
+                }
             }
-
-            val responseBody = response.body?.string() ?: return@withContext getOfflineAiResponse(prompt)
-            val root = JSONObject(responseBody)
-            val candidates = root.optJSONArray("candidates")
-            val firstCandidate = candidates?.optJSONObject(0)
-            val contentObj = firstCandidate?.optJSONObject("content")
-            val partsArr = contentObj?.optJSONArray("parts")
-            val text = partsArr?.optJSONObject(0)?.optString("text")
-
-            if (!text.isNullOrBlank()) {
-                cleanForSpeech(text.trim())
-            } else {
-                getOfflineAiResponse(prompt)
-            }
+            GroundedAiAnswer(getOfflineAiResponse(prompt), isGroundedWithSearch = false)
         } catch (e: Exception) {
             e.printStackTrace()
-            getOfflineAiResponse(prompt)
+            GroundedAiAnswer(getOfflineAiResponse(prompt), isGroundedWithSearch = false)
         }
     }
 

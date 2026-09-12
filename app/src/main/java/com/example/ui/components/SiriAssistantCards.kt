@@ -46,6 +46,11 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Translate
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WbSunny
@@ -69,12 +74,15 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.ActionResult
 import com.example.engine.DailyBriefingData
+import com.example.engine.SearchSource
 import com.example.engine.TranslationData
 import com.example.engine.WeatherData
 import com.example.ui.theme.DarkNebulaSurface
@@ -184,6 +192,23 @@ fun AssistantActiveResultCard(
 
             is ActionResult.CallAction -> {
                 CallInitiatedCard(target = actionResult.target)
+            }
+
+            is ActionResult.AiResponse -> {
+                GroundedAiResponseCard(
+                    response = actionResult,
+                    onFollowUp = onFollowUp,
+                    onOpenUrl = { url ->
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
             }
 
             else -> {
@@ -822,6 +847,159 @@ fun GenericAssistantCard(text: String, onFollowUp: (String) -> Unit) {
                 Text("Echo Assistant", fontWeight = FontWeight.Bold, color = NeonCyan, fontSize = 12.sp)
             }
             Text(text = text, color = TextPrimary, fontSize = 14.sp, lineHeight = 20.sp)
+        }
+    }
+}
+
+// 15. GROUNDED AI RESPONSE CARD (Powered by Google Search Grounding)
+@Composable
+fun GroundedAiResponseCard(
+    response: ActionResult.AiResponse,
+    onFollowUp: (String) -> Unit,
+    onOpenUrl: (String) -> Unit
+) {
+    GlassmorphicCard(
+        borderColor = if (response.isGroundedWithSearch) NeonCyan.copy(alpha = 0.55f) else VividViolet.copy(alpha = 0.4f),
+        backgroundColor = if (response.isGroundedWithSearch) Color(0xFF0C1929) else DarkNebulaSurface
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Header Row with Google Search Grounding Badge
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(
+                        imageVector = if (response.isGroundedWithSearch) Icons.Default.Search else Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = if (response.isGroundedWithSearch) NeonCyan else VividViolet,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (response.isGroundedWithSearch) "Echo • Google Search Grounded" else "Echo Assistant",
+                        fontWeight = FontWeight.Bold,
+                        color = if (response.isGroundedWithSearch) NeonCyan else VividViolet,
+                        fontSize = 12.sp
+                    )
+                }
+
+                if (response.isGroundedWithSearch) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(NeonCyan.copy(alpha = 0.15f))
+                            .border(1.dp, NeonCyan.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "LIVE WEB DATA",
+                            color = NeonCyan,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp
+                        )
+                    }
+                }
+            }
+
+            // Spoken Response Body Text
+            Text(
+                text = response.responseText,
+                color = TextPrimary,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Normal
+            )
+
+            // Web Search Queries Used
+            if (response.searchQueries.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "SEARCH QUERIES USED",
+                        color = TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(response.searchQueries) { query ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF16253B))
+                                    .border(1.dp, Color(0xFF263D5C), RoundedCornerShape(8.dp))
+                                    .clickable { onFollowUp("search $query") }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.Search, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(11.dp))
+                                    Text(text = query, color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Grounding Web Sources / Citations
+            if (response.searchSources.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "WEB CITATIONS & SOURCES",
+                        color = TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        response.searchSources.take(3).forEach { source ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF131D2D))
+                                    .border(1.dp, Color(0xFF1F314A), RoundedCornerShape(8.dp))
+                                    .clickable { onOpenUrl(source.uri) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Language,
+                                        contentDescription = null,
+                                        tint = NeonCyan,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = source.title,
+                                        color = TextPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.OpenInNew,
+                                    contentDescription = "Open Source Link",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

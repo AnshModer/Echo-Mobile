@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
@@ -908,6 +909,7 @@ fun MainAssistantDashboard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val stitchChips = listOf(
+                                Triple("Live Search Info", Icons.Default.Search, "What are the latest updates about NASA Artemis mission?"),
                                 Triple("Turn on Torch", Icons.Default.FlashlightOn, "turn on flashlight"),
                                 Triple("Set Timer 15m", Icons.Default.Timer, "set timer for 15 minutes"),
                                 Triple("Send Message", Icons.Default.Chat, "send message"),

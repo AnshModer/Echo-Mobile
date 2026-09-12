@@ -56,7 +56,12 @@ sealed class ActionResult(
     class DiceRollAction(text: String, val roll: Int) : ActionResult(text, "DICE_ROLL", true)
     class FunAction(text: String, val category: String, val content: String) : ActionResult(text, "FUN", true)
     class UnitConversionAction(text: String, val from: String, val to: String, val resultVal: String) : ActionResult(text, "UNIT_CONVERT", true)
-    class AiResponse(text: String) : ActionResult(text, "AI_CHAT", false)
+    class AiResponse(
+        text: String,
+        val searchSources: List<SearchSource> = emptyList(),
+        val searchQueries: List<String> = emptyList(),
+        val isGroundedWithSearch: Boolean = false
+    ) : ActionResult(text, "AI_CHAT", false)
 }
 
 class EchoNlpEngine(
@@ -363,11 +368,23 @@ class EchoNlpEngine(
             }
 
             "CHAT" -> {
-                ActionResult.AiResponse(intent.spokenResponse)
+                val grounded = geminiClient.askAssistantGrounded(clean)
+                ActionResult.AiResponse(
+                    text = grounded.text.ifBlank { intent.spokenResponse },
+                    searchSources = grounded.sources,
+                    searchQueries = grounded.searchQueries,
+                    isGroundedWithSearch = grounded.isGroundedWithSearch
+                )
             }
 
             else -> {
-                ActionResult.AiResponse(intent.spokenResponse)
+                val grounded = geminiClient.askAssistantGrounded(clean)
+                ActionResult.AiResponse(
+                    text = grounded.text.ifBlank { intent.spokenResponse },
+                    searchSources = grounded.sources,
+                    searchQueries = grounded.searchQueries,
+                    isGroundedWithSearch = grounded.isGroundedWithSearch
+                )
             }
         }
     }
@@ -720,10 +737,15 @@ class EchoNlpEngine(
                 }
             }
 
-            // --- GENERAL AI QUERY VIA GEMINI ---
+            // --- GENERAL AI QUERY VIA GEMINI WITH GOOGLE SEARCH GROUNDING ---
             else -> {
-                val aiResponseText = geminiClient.askAssistant(clean)
-                ActionResult.AiResponse(aiResponseText)
+                val grounded = geminiClient.askAssistantGrounded(clean)
+                ActionResult.AiResponse(
+                    text = grounded.text,
+                    searchSources = grounded.sources,
+                    searchQueries = grounded.searchQueries,
+                    isGroundedWithSearch = grounded.isGroundedWithSearch
+                )
             }
         }
     }
