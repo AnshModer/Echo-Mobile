@@ -57,6 +57,10 @@ class AssistantPreferences(context: Context) {
         get() = prefs.getBoolean("floating_bubble_enabled", false)
         set(value) = prefs.edit().putBoolean("floating_bubble_enabled", value).apply()
 
+    var isWakeWordEnabled: Boolean
+        get() = prefs.getBoolean("wake_word_enabled", true)
+        set(value) = prefs.edit().putBoolean("wake_word_enabled", value).apply()
+
     var customGeminiApiKey: String
         get() = prefs.getString("custom_gemini_api_key", "") ?: ""
         set(value) = prefs.edit().putString("custom_gemini_api_key", value.trim()).apply()

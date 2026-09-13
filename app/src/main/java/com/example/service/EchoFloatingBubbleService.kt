@@ -200,6 +200,9 @@ class EchoFloatingBubbleService : Service() {
     private fun showOverlayAndStartListening() {
         cancelAutoDismiss()
 
+        // Microphone handoff: pause background Vosk listener so the primary SpeechRecognizer has exclusive mic access
+        VoskWakeWordService.pauseForHandoff(this)
+
         val hasMicPermission = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.RECORD_AUDIO
@@ -383,6 +386,9 @@ class EchoFloatingBubbleService : Service() {
     private fun dismissInteraction() {
         voiceManager.stopSpeaking()
         voiceManager.stopListening()
+
+        // Microphone handoff: primary assistant finished speaking/listening, resume Vosk wake-word listener
+        VoskWakeWordService.resumeAfterHandoff(this)
 
         if (preferences.isFloatingBubbleEnabled) {
             // Keep minimal idle orb on screen

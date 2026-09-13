@@ -167,6 +167,16 @@
                 android:value="Floating orb assistant overlay for fast access" />
         </service>
 
+        <!-- Offline Wake-Word Detection Service using Vosk ("Hey Echo") -->
+        <service
+            android:name=".service.VoskWakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Offline wake word detection for hands-free assistant activation" />
+        </service>
+
         <!-- Echo Accessibility Service for Global Screenshot & Assistant Gestures -->
         <service
             android:name=".service.EchoAccessibilityService"

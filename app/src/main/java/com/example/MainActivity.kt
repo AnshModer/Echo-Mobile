@@ -141,6 +141,7 @@ import com.example.engine.EchoNlpEngine
 import com.example.engine.VolumeInfo
 import com.example.service.EchoFloatingBubbleService
 import com.example.service.EchoNotificationHelper
+import com.example.service.VoskWakeWordService
 import com.example.engine.ContactLookupHelper
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.LightMode
@@ -201,6 +202,9 @@ class MainActivity : ComponentActivity() {
     ) { isGranted ->
         if (isGranted) {
             voiceManager.startListening()
+            if (preferences.isWakeWordEnabled) {
+                VoskWakeWordService.start(this)
+            }
         }
     }
 
@@ -264,6 +268,11 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Settings.canDrawOverlays(this)) {
                 EchoFloatingBubbleService.start(this)
             }
+        }
+
+        // Start offline Vosk wake-word service for "Hey Echo" hands-free activation
+        if (preferences.isWakeWordEnabled && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            VoskWakeWordService.start(this)
         }
 
         setContent {
@@ -783,6 +792,27 @@ fun MainAssistantDashboard(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             letterSpacing = 0.6.sp
+                                        )
+                                    }
+                                }
+
+                                if (preferences.isWakeWordEnabled) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.RecordVoiceOver,
+                                            contentDescription = null,
+                                            tint = NeonCyan,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "Hands-free ready • Say \"Hey Echo\"",
+                                            color = NeonCyan.copy(alpha = 0.85f),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 }
@@ -1353,6 +1383,120 @@ fun MainAssistantDashboard(
                         }
                     }
 
+                    // Offline Vosk Wake-Word Station Card
+                    item {
+                        GlassmorphicCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            backgroundColor = DarkNebulaSurface.copy(alpha = 0.85f),
+                            borderColor = NeonCyan.copy(alpha = 0.35f)
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp)) {
+                                var isWakeWordActive by remember { mutableStateOf(preferences.isWakeWordEnabled) }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(NeonCyan.copy(alpha = 0.2f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.RecordVoiceOver,
+                                                contentDescription = null,
+                                                tint = NeonCyan,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+
+                                        Column {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = "Offline Wake-Word: \"Hey Echo\"",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = TextPrimary,
+                                                    fontSize = 15.sp
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(NeonCyan.copy(alpha = 0.2f))
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "VOSK",
+                                                        color = NeonCyan,
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Black
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = if (isWakeWordActive) "Listening offline • Say 'Hey Echo' to activate" else "Offline acoustic grammar detection paused",
+                                                color = if (isWakeWordActive) NeonCyan else TextSecondary,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+
+                                    Switch(
+                                        checked = isWakeWordActive,
+                                        onCheckedChange = { enable ->
+                                            if (enable && !hasMicPermission) {
+                                                onRequestMicPermission()
+                                            } else {
+                                                isWakeWordActive = enable
+                                                preferences.isWakeWordEnabled = enable
+                                                if (enable) {
+                                                    VoskWakeWordService.start(context)
+                                                } else {
+                                                    VoskWakeWordService.stop(context)
+                                                }
+                                            }
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.Black,
+                                            checkedTrackColor = NeonCyan
+                                        )
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(DarkNebulaSurface)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = NeonCyan,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Powered by Vosk SDK. Operates completely on-device without internet with seamless mic handoff to Echo assistant.",
+                                        color = TextSecondary,
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     item {
                         RedmiSetupGuide(
                             hasMicPermission = hasMicPermission,
@@ -1494,6 +1638,46 @@ fun MainAssistantDashboard(
                             }
                         },
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = VividViolet)
+                    )
+                }
+
+                // Offline "Hey Echo" Wake-Word Detection (Vosk SDK)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Offline 'Hey Echo' Wake Word", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(NeonCyan.copy(alpha = 0.2f))
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                            ) {
+                                Text("VOSK", color = NeonCyan, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                            }
+                        }
+                        Text("Hands-free activation offline with low CPU grammar", color = TextSecondary, fontSize = 12.sp)
+                    }
+                    var wakeWordEnabled by remember { mutableStateOf(preferences.isWakeWordEnabled) }
+                    Switch(
+                        checked = wakeWordEnabled,
+                        onCheckedChange = { enable ->
+                            if (enable && !hasMicPermission) {
+                                onRequestMicPermission()
+                            } else {
+                                wakeWordEnabled = enable
+                                preferences.isWakeWordEnabled = enable
+                                if (enable) {
+                                    VoskWakeWordService.start(context)
+                                } else {
+                                    VoskWakeWordService.stop(context)
+                                }
+                            }
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = NeonCyan)
                     )
                 }
 
