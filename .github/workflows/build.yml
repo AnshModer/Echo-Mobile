@@ -67,10 +67,7 @@ jobs:
             touch .env
           fi
           
-          # If GEMINI_API_KEY secret is provided in repository secrets, inject it into .env
-          if [ -n "${{ secrets.GEMINI_API_KEY }}" ]; then
-            echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" > .env
-          fi
+          # The Gemini key is deliberately not built into the APK; enter it inside the app.
 
           # Setup debug.keystore from base64 if present or generate fallback
           if [ ! -f "debug.keystore" ]; then
@@ -82,6 +79,14 @@ jobs:
               echo "Generated new debug.keystore."
             fi
           fi
+
+      - name: Download Offline Voice Model ("Hey Echo")
+        run: |
+          curl -fL --retry 3 -o /tmp/vosk.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q /tmp/vosk.zip -d /tmp/vosk
+          cp -r /tmp/vosk/vosk-model-small-en-us-0.15/. app/src/main/assets/model-en-us/
+          cat /proc/sys/kernel/random/uuid > app/src/main/assets/model-en-us/uuid
+          test -f app/src/main/assets/model-en-us/am/final.mdl
 
       - name: Setup Gradle & Wrapper
         uses: gradle/actions/setup-gradle@v4

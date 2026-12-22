@@ -56,7 +56,7 @@ class VoskWakeWordService : Service(), RecognitionListener {
         const val NOTIFICATION_ID = 3003
 
         // Constrained Vosk grammar to minimize CPU and power consumption
-        const val WAKE_WORD_GRAMMAR = "[\"hey echo\", \"echo\", \"[unk]\"]"
+        const val WAKE_WORD_GRAMMAR = "[\"hey echo\", \"[unk]\"]"
 
         var isServiceRunning: Boolean = false
             private set
@@ -377,7 +377,7 @@ class VoskWakeWordService : Service(), RecognitionListener {
             val json = JSONObject(jsonHypothesis)
             val text = (json.optString("partial", "") + " " + json.optString("text", "")).lowercase().trim()
 
-            if (text.contains("hey echo") || text.contains("echo")) {
+            if (text.contains("hey echo")) {
                 Log.i(TAG, ">>> WAKE-WORD DETECTED: '$text' <<<")
                 lastDetectedWakeWord = text
                 mainHandler.post {
